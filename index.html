@@ -314,6 +314,22 @@
   let audioCtx = null, running = false, paused = false, endAt = 0, remaining = 1800;
   let ticker = null, lastWholeSecond = null, lastFastTick = 0;
 
+  // Giữ màn hình luôn sáng khi đang đếm ngược
+  let wakeLock = null;
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator) || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) { wakeLock = null; }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && running) acquireWakeLock();
+  });
+
   // Fullscreen Handler
   function toggleFullScreen() {
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
@@ -400,6 +416,7 @@
 
   function finish() {
     clearInterval(ticker); ticker=null; running=false; paused=false; remaining=0;
+    releaseWakeLock();
     show(0); app.classList.remove('urgent'); app.classList.add('done');
     status.textContent='⏰ HẾT GIỜ!'; startBtn.disabled=false; pauseBtn.disabled=true;
     pauseBtn.textContent='Ⅱ Tạm dừng'; alarm();
@@ -431,6 +448,7 @@
     endAt=Date.now()+remaining*1000; running=true; paused=false;
     lastWholeSecond=null; lastFastTick=-1;
     startBtn.disabled=true; pauseBtn.disabled=false; pauseBtn.textContent='Ⅱ Tạm dừng';
+    acquireWakeLock();
     update(); ticker=setInterval(update,50);
   }
 
@@ -438,12 +456,14 @@
     if (!running) return;
     remaining=Math.max(0,(endAt-Date.now())/1000);
     clearInterval(ticker); ticker=null; running=false; paused=true;
+    releaseWakeLock();
     show(remaining); startBtn.disabled=false; pauseBtn.disabled=true;
     status.textContent='Đã tạm dừng. Nhấn Bắt đầu để tiếp tục.';
   }
 
   function reset() {
     clearInterval(ticker); ticker=null; running=false; paused=false;
+    releaseWakeLock();
     remaining=Number(duration.value); show(remaining); app.classList.remove('urgent','done');
     status.textContent='Đã đặt lại. Chọn thời lượng rồi nhấn Bắt đầu.';
     startBtn.disabled=false; pauseBtn.disabled=true; pauseBtn.textContent='Ⅱ Tạm dừng';
